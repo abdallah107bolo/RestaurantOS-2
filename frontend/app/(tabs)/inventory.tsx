@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FlatList, Image, Pressable, RefreshControl, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View,
@@ -14,6 +14,7 @@ import { Chip, Empty } from "@/src/components/ui";
 import { Skeleton } from "@/src/components/skeleton";
 import { iconForCategory, STATUS_TONE, stockStatus } from "@/src/utils/inventory";
 import { FinancialPrivacyToggle, MoneyText } from "@/src/financial-privacy";
+import { subscribeInventoryItems } from "@/src/inventory-sync";
 
 type FilterKey = "all" | "low" | string;
 
@@ -43,6 +44,17 @@ export default function InventoryScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  useEffect(() => subscribeInventoryItems((updated) => {
+    setItems((current) => {
+      if (updated.archived) return current.filter((item) => item.id !== updated.id);
+      const index = current.findIndex((item) => item.id === updated.id);
+      if (index === -1) return [updated, ...current];
+      const next = current.slice();
+      next[index] = updated;
+      return next;
+    });
+  }), []);
 
   const filtered = useMemo(() => {
     let list = items;
@@ -205,10 +217,10 @@ export default function InventoryScreen() {
   );
 }
 
-const ProgressBar: React.FC<{ current: number; reorder: number; status: "healthy" | "low" | "critical" }> = ({ current, reorder, status }) => {
+const ProgressBar: React.FC<{ current: number; reorder: number; status: "healthy" | "low" | "critical" | "out" }> = ({ current, reorder, status }) => {
   const cap = Math.max(current, reorder * 2, 1);
-  const pct = Math.max(0.05, Math.min(1, current / cap));
-  const color = status === "critical" ? colors.danger : status === "low" ? colors.warning : colors.success;
+  const pct = status === "out" ? 0 : Math.max(0.05, Math.min(1, current / cap));
+  const color = status === "critical" || status === "out" ? colors.danger : status === "low" ? colors.warning : colors.success;
   return (
     <View style={styles.pbTrack}>
       <View style={[styles.pbFill, { width: `${pct * 100}%`, backgroundColor: color }]} />

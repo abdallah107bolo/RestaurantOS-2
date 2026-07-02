@@ -204,6 +204,38 @@ class TestItems:
         assert r.status_code == 200
         assert r.json()["reorder_level"] == 10
 
+    def test_create_duplicate_item_updates_existing_branch_stock(self, s, tenant_a):
+        payload = {
+            "name": "TEST_Coke_Duplicate",
+            "branch_id": tenant_a["_main_bid"],
+            "unit": "bottle",
+            "cost_price": 2.0,
+            "selling_price": 4.0,
+            "reorder_level": 3,
+            "opening_stock": 10,
+            "category_id": tenant_a.get("_cat_id"),
+        }
+        first = s.post(f"{API}/items", headers=_hdr(tenant_a), json=payload)
+        assert first.status_code == 200, first.text
+
+        duplicate = s.post(f"{API}/items", headers=_hdr(tenant_a), json={
+            **payload,
+            "name": "  test_coke_duplicate  ",
+            "opening_stock": 5,
+            "cost_price": 2.5,
+            "selling_price": 4.5,
+        })
+        assert duplicate.status_code == 200, duplicate.text
+        updated = duplicate.json()
+        assert updated["id"] == first.json()["id"]
+        assert updated["current_stock"] == 15
+        assert updated["cost_price"] == 2.5
+        assert updated["selling_price"] == 4.5
+
+        items = s.get(f"{API}/items?branch_id={tenant_a['_main_bid']}&q=TEST_Coke_Duplicate", headers=_hdr(tenant_a)).json()
+        matches = [i for i in items if i["name"].strip().lower() == "test_coke_duplicate"]
+        assert len(matches) == 1
+
 
 # ---------------- Movements ----------------
 class TestMovements:
@@ -221,13 +253,17 @@ class TestMovements:
         item = s.get(f"{API}/items/{tenant_a['_item_id']}", headers=_hdr(tenant_a)).json()
         assert item["current_stock"] == 22
 
-    def test_closing_does_not_change_stock(self, s, tenant_a):
-        before = s.get(f"{API}/items/{tenant_a['_item_id']}", headers=_hdr(tenant_a)).json()["current_stock"]
+    def test_closing_count_sets_physical_stock(self, s, tenant_a):
         r = s.post(f"{API}/movements", headers=_hdr(tenant_a),
                    json={"item_id": tenant_a["_item_id"], "type": "closing", "quantity": 100})
         assert r.status_code == 200
         after = s.get(f"{API}/items/{tenant_a['_item_id']}", headers=_hdr(tenant_a)).json()["current_stock"]
-        assert before == after
+        assert after == 100
+
+    def test_movement_cannot_make_stock_negative(self, s, tenant_a):
+        r = s.post(f"{API}/movements", headers=_hdr(tenant_a),
+                   json={"item_id": tenant_a["_item_id"], "type": "used", "quantity": 101})
+        assert r.status_code == 400
 
     def test_transfer_mirror(self, s, tenant_a):
         # create same-named item in second branch

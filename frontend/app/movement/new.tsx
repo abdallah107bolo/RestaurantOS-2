@@ -12,6 +12,7 @@ import { useToast } from "@/src/components/toast";
 import { Button, Field, Loading } from "@/src/components/ui";
 import { StackHeader } from "@/src/components/header";
 import { colors, radii, spacing, typography } from "@/src/theme";
+import { emitInventoryItem } from "@/src/inventory-sync";
 
 const TYPES: { key: MovementType; label: string; icon: keyof typeof Ionicons.glyphMap; tone: "in" | "out" | "info" }[] = [
   { key: "received",         label: "Received",        icon: "arrow-down-circle", tone: "in" },
@@ -22,6 +23,9 @@ const TYPES: { key: MovementType; label: string; icon: keyof typeof Ionicons.gly
   { key: "adjustment",       label: "Adjustment",      icon: "options",           tone: "info" },
   { key: "closing",          label: "Closing count",   icon: "checkmark-done",    tone: "info" },
 ];
+
+const COUNT_TYPES: MovementType[] = ["adjustment", "closing"];
+const OUT_TYPES: MovementType[] = ["used", "damaged", "wasted", "transferred_out"];
 
 export default function NewMovement() {
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
@@ -60,7 +64,13 @@ export default function NewMovement() {
   const submit = async () => {
     if (!selectedItem) return toast.show("Pick an item", "error");
     const qty = parseFloat(quantity);
-    if (!qty || qty <= 0) return toast.show("Quantity must be > 0", "error");
+    const isCount = COUNT_TYPES.includes(type);
+    if (Number.isNaN(qty) || qty < 0 || (!isCount && qty <= 0)) {
+      return toast.show(isCount ? "Count must be 0 or more" : "Quantity must be > 0", "error");
+    }
+    if (OUT_TYPES.includes(type) && qty > selectedItem.current_stock) {
+      return toast.show("Stock cannot become negative", "error");
+    }
 
     setSaving(true);
     try {
@@ -70,7 +80,9 @@ export default function NewMovement() {
         quantity: qty,
         note: note.trim() || null,
       });
-      toast.show(`${TYPES.find((t) => t.key === type)?.label} recorded`, "success");
+      const updated = await api.get<Item>(`/items/${selectedItem.id}`);
+      emitInventoryItem(updated);
+      toast.show("Stock updated successfully.", "success");
       router.back();
     } catch (e) {
       toast.show(e instanceof Error ? e.message : "Failed", "error");
@@ -165,7 +177,7 @@ export default function NewMovement() {
 
               <View style={{ marginTop: 20 }}>
                 <Field
-                  label={`Quantity (${selectedItem.unit})`}
+                  label={`${COUNT_TYPES.includes(type) ? "Physical count" : "Quantity"} (${selectedItem.unit})`}
                   keyboardType="decimal-pad"
                   value={quantity}
                   onChangeText={setQuantity}

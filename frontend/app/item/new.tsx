@@ -5,12 +5,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 
-import { api, Branch, Category } from "@/src/api";
+import { api, Branch, Category, Item } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useToast } from "@/src/components/toast";
 import { Button, Field } from "@/src/components/ui";
 import { StackHeader } from "@/src/components/header";
 import { colors, radii, spacing, UNIT_OPTIONS } from "@/src/theme";
+import { emitInventoryItem } from "@/src/inventory-sync";
 
 export default function NewItem() {
   const { user, restaurant } = useAuth();
@@ -47,7 +48,7 @@ export default function NewItem() {
     if (!branchId) return toast.show("Pick a branch", "error");
     setSaving(true);
     try {
-      await api.post("/items", {
+      const item = await api.post<Item>("/items", {
         name: name.trim(),
         branch_id: branchId,
         category_id: catId,
@@ -58,6 +59,7 @@ export default function NewItem() {
         reorder_level: parseFloat(reorder) || 0,
         opening_stock: parseFloat(opening) || 0,
       });
+      emitInventoryItem(item);
       toast.show("Item added", "success");
       router.back();
     } catch (e) {

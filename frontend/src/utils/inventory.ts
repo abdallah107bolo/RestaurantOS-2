@@ -37,10 +37,10 @@ export function iconForCategory(name?: string | null): keyof typeof Ionicons.gly
 }
 
 // Traffic-light stock status.
-export type StockStatus = "healthy" | "low" | "critical";
+export type StockStatus = "healthy" | "low" | "critical" | "out";
 export function stockStatus(current: number, reorder: number): StockStatus {
-  if (reorder <= 0) return current > 0 ? "healthy" : "critical";
-  if (current <= 0) return "critical";
+  if (current <= 0) return "out";
+  if (reorder <= 0) return "healthy";
   if (current <= reorder * 0.5) return "critical";
   if (current <= reorder) return "low";
   return "healthy";
@@ -50,4 +50,5 @@ export const STATUS_TONE = {
   healthy:  { color: "#10B981", bg: "#D1FAE5", label: "Healthy" },
   low:      { color: "#F59E0B", bg: "#FEF3C7", label: "Running low" },
   critical: { color: "#EF4444", bg: "#FEE2E2", label: "Critical" },
+  out:      { color: "#991B1B", bg: "#FEE2E2", label: "Out of Stock" },
 } as const;

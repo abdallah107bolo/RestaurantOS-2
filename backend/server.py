@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import re
 import string
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -21,10 +22,13 @@ import certifi
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRouter
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, EmailStr, Field
+from pymongo.errors import PyMongoError
+from starlette.requests import Request
 from starlette.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).parent
@@ -37,6 +41,11 @@ JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALGORITHM = os.environ.get("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_HOURS = int(os.environ.get("JWT_EXPIRE_HOURS", "168"))
 EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY")
+
+
+def redact_mongo_url(url: str) -> str:
+    return re.sub(r"//([^:@]+):([^@]+)@", "//***:***@", url)
+
 
 mongo_client_options: dict[str, Any] = {"serverSelectionTimeoutMS": 10000}
 mongo_url_lower = MONGO_URL.lower()
@@ -55,6 +64,24 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger("inventory")
+
+
+@app.exception_handler(PyMongoError)
+async def database_exception_handler(request: Request, exc: PyMongoError):
+    logger.exception("Database error while handling %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Database unavailable. Please try again."},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error while handling %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error"},
+    )
 
 Role = Literal["owner", "manager", "staff"]
 MovementType = Literal[
@@ -335,7 +362,7 @@ class ItemUpdate(BaseModel):
 class MovementInput(BaseModel):
     item_id: str
     type: MovementType
-    quantity: float = Field(gt=0)
+    quantity: float = Field(ge=0)
     note: Optional[str] = None
     counterpart_branch_id: Optional[str] = None  # for transfers
 
@@ -415,17 +442,20 @@ STOCK_DECREASE = {"used", "damaged", "wasted", "transferred_out", "closing"}
 #                          - sum(used+damaged+wasted+transferred_out)
 
 async def compute_item_current_stock(item: dict) -> float:
-    pipeline = [
-        {"$match": {"restaurant_id": item["restaurant_id"], "item_id": item["id"]}},
-        {"$group": {"_id": "$type", "total": {"$sum": "$quantity"}}},
-    ]
-    totals = {row["_id"]: row["total"] async for row in db.movements.aggregate(pipeline)}
     stock = float(item.get("opening_stock") or 0)
-    for t in ("received", "transferred_in", "adjustment"):
-        stock += float(totals.get(t) or 0)
-    for t in ("used", "damaged", "wasted", "transferred_out"):
-        stock -= float(totals.get(t) or 0)
-    return round(stock, 4)
+    movements = await db.movements.find(
+        {"restaurant_id": item["restaurant_id"], "item_id": item["id"]},
+        {"_id": 0, "type": 1, "quantity": 1, "created_at": 1},
+    ).sort("created_at", 1).to_list(5000)
+    for movement in movements:
+        quantity = float(movement.get("quantity") or 0)
+        if movement["type"] in ("received", "transferred_in"):
+            stock += quantity
+        elif movement["type"] in ("used", "damaged", "wasted", "transferred_out"):
+            stock -= quantity
+        elif movement["type"] in ("adjustment", "closing"):
+            stock = quantity
+    return round(max(stock, 0), 4)
 
 
 # ============================================================ AUTH ROUTES
@@ -710,6 +740,15 @@ def _scope_branch(user: CurrentUser, requested_branch: Optional[str]) -> Optiona
     return requested_branch
 
 
+def _normalize_item_name(name: str) -> str:
+    return " ".join(name.strip().split()).casefold()
+
+
+def _item_name_regex(name: str) -> str:
+    parts = [re.escape(part) for part in name.strip().split()]
+    return r"^\s*" + r"\s+".join(parts) + r"\s*$"
+
+
 async def _enrich_item(item: dict) -> dict:
     item["current_stock"] = await compute_item_current_stock(item)
     item["low_stock"] = item["current_stock"] <= float(item.get("reorder_level") or 0)
@@ -770,11 +809,75 @@ async def create_item(inp: ItemInput,
     if not branch:
         raise HTTPException(status_code=404, detail="Branch not found")
 
+    name = " ".join(inp.name.strip().split())
+    name_key = _normalize_item_name(inp.name)
+    existing_items = await db.items.find({
+        "restaurant_id": user.restaurant_id,
+        "branch_id": branch_id,
+        "archived": {"$ne": True},
+        "$or": [
+            {"name_key": name_key},
+            {"name": {"$regex": _item_name_regex(name), "$options": "i"}},
+        ],
+    }, {"_id": 0}).sort("created_at", 1).to_list(100)
+
+    if existing_items:
+        existing = existing_items[0]
+        duplicate_ids = [item["id"] for item in existing_items[1:]]
+        opening_stock = sum(float(item.get("opening_stock") or 0) for item in existing_items)
+        opening_stock += float(inp.opening_stock)
+        updates = {
+            "name": existing.get("name") or name,
+            "name_key": name_key,
+            "category_id": inp.category_id,
+            "unit": inp.unit,
+            "cost_price": float(inp.cost_price),
+            "selling_price": float(inp.selling_price),
+            "supplier": inp.supplier,
+            "reorder_level": float(inp.reorder_level),
+            "opening_stock": opening_stock,
+            "image_url": inp.image_url if inp.image_url is not None else existing.get("image_url"),
+            "notes": inp.notes if inp.notes is not None else existing.get("notes"),
+            "archived": False,
+            "updated_at": iso(now_utc()),
+        }
+        if duplicate_ids:
+            await db.movements.update_many(
+                {
+                    "restaurant_id": user.restaurant_id,
+                    "item_id": {"$in": duplicate_ids},
+                },
+                {"$set": {"item_id": existing["id"]}},
+            )
+            await db.items.update_many(
+                {
+                    "restaurant_id": user.restaurant_id,
+                    "id": {"$in": duplicate_ids},
+                },
+                {"$set": {"archived": True, "merged_into_item_id": existing["id"], "updated_at": updates["updated_at"]}},
+            )
+        await db.items.update_one(
+            {"id": existing["id"], "restaurant_id": user.restaurant_id},
+            {"$set": updates},
+        )
+        item = await db.items.find_one(
+            {"id": existing["id"], "restaurant_id": user.restaurant_id},
+            {"_id": 0},
+        )
+        await _log_audit(user, "item.stock_add", "item", existing["id"], branch_id, {
+            "name": item["name"],
+            "added_stock": float(inp.opening_stock),
+            "opening_stock": item["opening_stock"],
+            "merged_item_ids": duplicate_ids,
+        })
+        return await _enrich_item(item)
+
     item = {
         "id": str(uuid.uuid4()),
         "restaurant_id": user.restaurant_id,
         "branch_id": branch_id,
-        "name": inp.name,
+        "name": name,
+        "name_key": name_key,
         "category_id": inp.category_id,
         "unit": inp.unit,
         "cost_price": float(inp.cost_price),
@@ -786,6 +889,7 @@ async def create_item(inp: ItemInput,
         "notes": inp.notes,
         "archived": False,
         "created_at": iso(now_utc()),
+        "updated_at": iso(now_utc()),
     }
     await db.items.insert_one(dict(item))
     await _log_audit(user, "item.create", "item", item["id"], branch_id,
@@ -811,15 +915,40 @@ async def get_item(item_id: str, user: CurrentUser = Depends(get_current_user)):
 @api.patch("/items/{item_id}")
 async def update_item(item_id: str, inp: ItemUpdate,
                       user: CurrentUser = Depends(require_role("owner", "manager"))):
-    updates = {k: v for k, v in inp.model_dump().items() if v is not None}
+    updates = inp.model_dump(exclude_unset=True)
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
     q = {"id": item_id, "restaurant_id": user.restaurant_id}
     if user.role == "manager":
         q["branch_id"] = user.branch_id
-    r = await db.items.update_one(q, {"$set": updates})
-    if r.matched_count == 0:
+    current = await db.items.find_one(q, {"_id": 0})
+    if not current:
         raise HTTPException(status_code=404, detail="Item not found")
+
+    if "name" in updates:
+        if updates["name"] is None:
+            raise HTTPException(status_code=400, detail="Name required")
+        name = " ".join(str(updates["name"]).strip().split())
+        if not name:
+            raise HTTPException(status_code=400, detail="Name required")
+        name_key = _normalize_item_name(name)
+        duplicate = await db.items.find_one({
+            "restaurant_id": user.restaurant_id,
+            "branch_id": current["branch_id"],
+            "id": {"$ne": item_id},
+            "archived": {"$ne": True},
+            "$or": [
+                {"name_key": name_key},
+                {"name": {"$regex": _item_name_regex(name), "$options": "i"}},
+            ],
+        }, {"_id": 0, "id": 1})
+        if duplicate:
+            raise HTTPException(status_code=400, detail="An item with this name already exists in this branch")
+        updates["name"] = name
+        updates["name_key"] = name_key
+
+    updates["updated_at"] = iso(now_utc())
+    await db.items.update_one(q, {"$set": updates})
     item = await db.items.find_one(q, {"_id": 0})
     await _log_audit(user, "item.update", "item", item_id, item["branch_id"], updates)
     return await _enrich_item(item)
@@ -837,6 +966,15 @@ async def create_movement(inp: MovementInput,
     if user.role in ("manager", "staff") and item["branch_id"] != user.branch_id:
         raise HTTPException(status_code=403, detail="Not your branch")
 
+    quantity = float(inp.quantity)
+    is_physical_count = inp.type in ("adjustment", "closing")
+    if not is_physical_count and quantity <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be greater than 0")
+
+    item = await _enrich_item(item)
+    if inp.type in ("used", "damaged", "wasted", "transferred_out") and quantity > float(item["current_stock"]):
+        raise HTTPException(status_code=400, detail="Stock cannot become negative")
+
     mv = {
         "id": str(uuid.uuid4()),
         "restaurant_id": user.restaurant_id,
@@ -844,7 +982,7 @@ async def create_movement(inp: MovementInput,
         "item_id": item["id"],
         "item_name": item["name"],
         "type": inp.type,
-        "quantity": float(inp.quantity),
+        "quantity": quantity,
         "note": inp.note,
         "counterpart_branch_id": inp.counterpart_branch_id,
         "user_id": user.id,
@@ -870,7 +1008,7 @@ async def create_movement(inp: MovementInput,
                 "item_id": other["id"],
                 "item_name": other["name"],
                 "type": "transferred_in",
-                "quantity": float(inp.quantity),
+                "quantity": quantity,
                 "note": f"From {item['branch_id']}",
                 "counterpart_branch_id": item["branch_id"],
                 "user_id": user.id,
@@ -974,12 +1112,13 @@ async def review_staff_submission(
         if item["branch_id"] != submission["branch_id"]:
             raise HTTPException(status_code=400, detail="Submission item branch changed")
 
+        item = await _enrich_item(item)
         if submission["type"] == "stock_request":
             movement_type = "received"
             movement_quantity = float(submission["quantity"])
         elif submission["type"] == "stock_count":
             movement_type = "adjustment"
-            movement_quantity = round(float(submission["quantity"]) - float(submission["system_quantity"]), 4)
+            movement_quantity = float(submission["quantity"])
         elif submission["type"] == "sold_used":
             movement_type = "used"
             movement_quantity = float(submission["quantity"])
@@ -987,7 +1126,11 @@ async def review_staff_submission(
             movement_type = "wasted"
             movement_quantity = float(submission["quantity"])
 
-        if movement_type and movement_quantity != 0:
+        if movement_type in ("used", "wasted") and movement_quantity > float(item["current_stock"]):
+            raise HTTPException(status_code=400, detail="Stock cannot become negative")
+
+        should_record_movement = movement_type == "adjustment" or movement_quantity != 0
+        if movement_type and should_record_movement:
             movement = {
                 "id": str(uuid.uuid4()),
                 "restaurant_id": user.restaurant_id,
@@ -1537,12 +1680,19 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup():
-    await db.users.create_index("email", unique=True)
-    await db.branches.create_index([("restaurant_id", 1), ("code", 1)], unique=True)
-    await db.items.create_index([("restaurant_id", 1), ("branch_id", 1), ("name", 1)])
-    await db.movements.create_index([("restaurant_id", 1), ("item_id", 1), ("created_at", -1)])
-    await db.audit_logs.create_index([("restaurant_id", 1), ("created_at", -1)])
-    await db.staff_submissions.create_index([("restaurant_id", 1), ("branch_id", 1), ("status", 1), ("created_at", -1)])
+    logger.info("Mongo config loaded: DB_NAME=%s MONGO_URL=%s", DB_NAME, redact_mongo_url(MONGO_URL))
+    try:
+        await client.admin.command("ping")
+        logger.info("Mongo connected successfully")
+        await db.users.create_index("email", unique=True)
+        await db.branches.create_index([("restaurant_id", 1), ("code", 1)], unique=True)
+        await db.items.create_index([("restaurant_id", 1), ("branch_id", 1), ("name", 1)])
+        await db.items.create_index([("restaurant_id", 1), ("branch_id", 1), ("name_key", 1)])
+        await db.movements.create_index([("restaurant_id", 1), ("item_id", 1), ("created_at", -1)])
+        await db.audit_logs.create_index([("restaurant_id", 1), ("created_at", -1)])
+        await db.staff_submissions.create_index([("restaurant_id", 1), ("branch_id", 1), ("status", 1), ("created_at", -1)])
+    except PyMongoError as exc:
+        logger.exception("Mongo connection error: %s", exc)
     logger.info("RestaurantOS API ready.")
 
 

@@ -1,7 +1,7 @@
 // Thin fetch wrapper that automatically attaches JWT and unwraps JSON.
 import { storage } from "@/src/utils/storage";
 
-const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+const BASE = "http://192.168.1.13:8000";
 const TOKEN_KEY = "inv.token.v1";
 
 export const tokenStore = {
@@ -31,10 +31,22 @@ async function request<T>(
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
   if (!res.ok) {
-    const msg = (data && (data.detail || data.message)) || `Request failed (${res.status})`;
+    const detail = data && typeof data === "object" && "detail" in data ? data.detail : null;
+    const message = data && typeof data === "object" && "message" in data ? data.message : null;
+    const msg = detail || message || text || `Request failed (${res.status})`;
     throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  if (text && data === null) {
+    throw new Error("Invalid server response");
   }
   return data as T;
 }

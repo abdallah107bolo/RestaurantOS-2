@@ -14,6 +14,8 @@ import { Badge, Button, Card, Empty } from "@/src/components/ui";
 import { StackHeader } from "@/src/components/header";
 import { colors, radii, spacing, typography } from "@/src/theme";
 import { FinancialPrivacyToggle, MoneyText } from "@/src/financial-privacy";
+import { STATUS_TONE, stockStatus } from "@/src/utils/inventory";
+import { emitInventoryItem } from "@/src/inventory-sync";
 
 const MV_LABEL: Record<string, string> = {
   opening: "Opening stock",
@@ -65,14 +67,15 @@ export default function ItemDetail() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const archive = async () => {
+  const discontinue = async () => {
     if (!item) return;
     try {
-      await api.patch(`/items/${item.id}`, { archived: true });
-      toast.show("Item archived", "success");
+      const updated = await api.patch<Item>(`/items/${item.id}`, { archived: true });
+      emitInventoryItem(updated);
+      toast.show("Item discontinued", "success");
       router.back();
     } catch (e) {
-      toast.show(e instanceof Error ? e.message : "Archive failed", "error");
+      toast.show(e instanceof Error ? e.message : "Discontinue failed", "error");
     }
   };
 
@@ -89,6 +92,8 @@ export default function ItemDetail() {
   const margin = item.selling_price > 0 && item.cost_price > 0
     ? Math.round(((item.selling_price - item.cost_price) / item.selling_price) * 100)
     : 0;
+  const status = stockStatus(item.current_stock, item.reorder_level);
+  const statusTone = STATUS_TONE[status];
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: colors.background }}>
@@ -112,7 +117,7 @@ export default function ItemDetail() {
         <Card style={{ padding: 22 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text style={typography.overline}>Current stock</Text>
-            {item.low_stock && <Badge label="Low stock" tone="danger" />}
+            {(item.low_stock || status === "out") && <Badge label={statusTone.label} tone="danger" />}
           </View>
           <Text style={styles.stockValue} testID="item-current-stock">
             {item.current_stock} <Text style={styles.stockUnit}>{item.unit}</Text>
@@ -177,7 +182,7 @@ export default function ItemDetail() {
                     {m.note ? <Text style={[typography.tiny, { fontStyle: "italic" }]}>“{m.note}”</Text> : null}
                   </View>
                   <Text style={[typography.h4, { fontSize: 15 }]}>
-                    {m.type === "opening" || m.type === "received" || m.type === "transferred_in" || m.type === "adjustment" ? "+" : "−"}
+                    {m.type === "opening" || m.type === "received" || m.type === "transferred_in" ? "+" : m.type === "adjustment" || m.type === "closing" ? "" : "−"}
                     {m.quantity}
                   </Text>
                 </View>
@@ -187,9 +192,9 @@ export default function ItemDetail() {
         </View>
 
         {canEdit && (
-          <TouchableOpacity onPress={archive} style={styles.archiveBtn} testID="archive-item-button">
+          <TouchableOpacity onPress={discontinue} style={styles.archiveBtn} testID="archive-item-button">
             <Ionicons name="archive-outline" size={16} color={colors.danger} />
-            <Text style={styles.archiveTxt}>Archive item</Text>
+            <Text style={styles.archiveTxt}>Discontinue Item</Text>
           </TouchableOpacity>
         )}
       </ScrollView>

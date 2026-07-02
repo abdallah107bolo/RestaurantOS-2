@@ -1,5 +1,5 @@
 // Simple edit item screen — reuses same form fields.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View,
 } from "react-native";
@@ -12,6 +12,7 @@ import { useToast } from "@/src/components/toast";
 import { Button, Field, Loading } from "@/src/components/ui";
 import { StackHeader } from "@/src/components/header";
 import { colors, radii, spacing, UNIT_OPTIONS } from "@/src/theme";
+import { emitInventoryItem } from "@/src/inventory-sync";
 
 export default function EditItem() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -45,9 +46,10 @@ export default function EditItem() {
 
   const submit = async () => {
     if (!item) return;
+    if (!name.trim()) return toast.show("Name required", "error");
     setSaving(true);
     try {
-      await api.patch(`/items/${item.id}`, {
+      const updated = await api.patch<Item>(`/items/${item.id}`, {
         name: name.trim(),
         category_id: catId,
         unit,
@@ -56,6 +58,7 @@ export default function EditItem() {
         supplier: supplier.trim() || null,
         reorder_level: parseFloat(reorder) || 0,
       });
+      emitInventoryItem(updated);
       toast.show("Updated", "success");
       router.back();
     } catch (e) {
