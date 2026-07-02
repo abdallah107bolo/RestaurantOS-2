@@ -1,0 +1,32 @@
+{
+  "summary": "RestaurantOS polish iteration regression + new-field verification passed end-to-end. Backend: 42/42 pytest cases green (added 3 new tests: (1) weekly_change_pct + last_updated on /api/dashboard/summary for a tenant with movements, (2) weekly_change_pct === null on a fresh tenant with no inventory, (3) GET /api/branches now returns manager_name/staff_count/last_activity_at/total_value/low_stock_count and, after inviting a manager, main branch has manager_name populated + last_activity_at non-null after movements). Confirmed each branch_summary entry inside /api/dashboard/summary also carries manager_name/staff_count/last_activity_at. Frontend (mobile 390x844, Expo web preview) logged in as ada.demo@test.com and verified: dashboard renders 'EXECUTIVE DASHBOARD' overline + 'Welcome back, Ada.' + date line ('Wednesday, July 1 · Here's the pulse of your operation.') + Total Inventory Value card with a colored delta pill ('— this week' when null) + Live pill + 'Updated just now' text; RestaurantOS AI card shows 4 categorized preview cards (Inventory recommendation / Business insight / Risk alert / Cost saving) and tapping Generate produced live categorized cards with insight-inventory-0 testID. Inventory screen shows warm empty state ('Your inventory is a blank slate') with primary CTA 'Add first item'. Branches screen shows rich card: BR-REN8RN code pill, HEALTHY pill (health dot), Main Branch title, 2x2 meta grid (MANAGER/STAFF/ITEMS/LOW STOCK), footer with Inventory value + Last activity. Notifications empty state shows friendly 'You're all caught up' copy with 'Review inventory' primary action. More tab shows navy hero card (RO badge + Chop Life Kitchen + ENTERPRISE pill + NGN · Owned by Ada Chef + Branches/Team/Currency stat grid) and Business profile detail card (Owner, Email, Role, Business created 'July 1, 2026', App version 'v1.0 Enterprise'). All testIDs still resolve (login-email-input, login-password-input, login-submit-button, dashboard-total-value, quick-add-item/movement/branch, quick-open-team, generate-insights, open-notifications, view-all-branches, branch-row-*, perf-*, view-all-audit).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Optional: server.py has grown ~1170 lines; consider modularising (auth/branches/items/movements/dashboard/reports/ai) for maintainability.",
+    "Optional: /api/branches and /api/dashboard/summary recompute item stock in Python loops (N+1). Fine for MVP scale but worth batch-aggregating for larger tenants."
+  ],
+  "critical_code_review_comments": [
+    "weekly_change_pct math is 'net delta over last 7d divided by (current - net)' which yields a reasonable percent when there is inventory + movement; correctly returns null on fresh accounts (verified via test_summary_fresh_account_weekly_change_null).",
+    "manager_name uses the FIRST user with role='manager' assigned to the branch — deterministic given insertion order but not sorted; acceptable.",
+    "last_activity_at is derived from movements.created_at desc and correctly null when no movements exist."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100% (42/42 passed)", "frontend": "100% — all polish UI elements verified"},
+  "seed_data_creation": "Ephemeral tenants TEST_Chop_Life_A and TEST_Restaurant_B created per pytest run (all data prefixed TEST_).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: pytest /app/backend/tests/backend_test.py -v (uses EXPO_PUBLIC_BACKEND_URL, defaults to https://stock-command-59.preview.emergentagent.com). Demo login ada.demo@test.com / pass1234. New polish fields verified: /api/dashboard/summary now returns weekly_change_pct (number|null) + last_updated (iso); /api/branches and dashboard.branch_summary entries include manager_name (string|null), staff_count (int), last_activity_at (iso|null), total_value (float), low_stock_count (int).",
+  "rca_of_issue": "N/A — polish iteration passed without regressions."
+}
