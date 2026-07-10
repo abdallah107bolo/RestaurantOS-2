@@ -1,0 +1,176 @@
+{
+  "project_name": "Restaurant Inventory & Branch Management App",
+  "theme": {
+    "mode": "light",
+    "archetype": "Hybrid: Archetype 4 (Swiss & High-Contrast) + Archetype 1 (Organic & Earthy)",
+    "description": "A premium, mobile-first B2B operations app. It avoids the sterile 'hospital white' or 'tech blue' of standard SaaS. Instead, it uses warm off-whites, deep charcoal for high-contrast legibility, and rich culinary accents (Terracotta, Sage) to evoke trust, quality, and a connection to the food industry. Designed to be highly scannable for busy restaurant staff."
+  },
+  "colors": {
+    "background": "#FDFCFA",
+    "foreground": "#1A1A1A",
+    "card": "#FFFFFF",
+    "card_foreground": "#1A1A1A",
+    "popover": "#FFFFFF",
+    "popover_foreground": "#1A1A1A",
+    "primary": "#2D3A3A",
+    "primary_foreground": "#FFFFFF",
+    "secondary": "#F0EFEA",
+    "secondary_foreground": "#2D3A3A",
+    "muted": "#F4F4F2",
+    "muted_foreground": "#737373",
+    "accent": "#E07A5F",
+    "accent_foreground": "#FFFFFF",
+    "destructive": "#D72638",
+    "destructive_foreground": "#FFFFFF",
+    "success": "#81B29A",
+    "success_foreground": "#FFFFFF",
+    "warning": "#F4A261",
+    "warning_foreground": "#1A1A1A",
+    "border": "#E5E5E0",
+    "input": "#E5E5E0",
+    "ring": "#2D3A3A"
+  },
+  "typography": {
+    "fonts": {
+      "heading": "Cabinet Grotesk",
+      "body": "Satoshi",
+      "mono": "JetBrains Mono"
+    },
+    "scales": {
+      "h1": "text-4xl sm:text-5xl tracking-tight font-black",
+      "h2": "text-2xl sm:text-3xl tracking-tight font-bold",
+      "h3": "text-xl sm:text-2xl tracking-tight font-bold",
+      "h4": "text-lg sm:text-xl font-semibold",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm leading-snug",
+      "overline": "text-xs uppercase tracking-[0.2em] font-semibold"
+    },
+    "rules": [
+      "Never use Inter or default generic sans for headings.",
+      "Headlines > 32px MUST use tracking-tight.",
+      "Overlines for categories or status labels MUST be uppercase with wide tracking."
+    ]
+  },
+  "layout_and_spacing": {
+    "strategy": "Mobile-first, Dense Utility.",
+    "container": "w-full max-w-md mx-auto h-screen flex flex-col bg-background relative sm:max-w-xl md:max-w-3xl lg:max-w-5xl shadow-2xl overflow-hidden",
+    "spacing_scale": "Standard Tailwind, utilizing p-4 and p-6 generously for breathing room, but using gap-2 and gap-3 for dense data clusters.",
+    "navigation": "Bottom Tab Bar fixed to the bottom of the viewport on mobile, converting to a sidebar on tablet/desktop. The header should be sticky at the top, using glassmorphism (backdrop-blur-xl bg-background/80) with a subtle bottom border."
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl px-6 py-3 font-medium transition-transform active:scale-[0.98]",
+      "secondary": "bg-secondary text-secondary-foreground hover:bg-secondary/80 rounded-xl px-6 py-3 font-medium transition-transform active:scale-[0.98]",
+      "destructive": "bg-destructive text-destructive-foreground hover:bg-destructive/90 rounded-xl px-6 py-3 font-medium transition-transform active:scale-[0.98]"
+    },
+    "cards": {
+      "default": "bg-card rounded-2xl border border-border/60 shadow-sm p-4 sm:p-6",
+      "bento": "Use pure HTML + Tailwind divs for complex bento grids on the dashboard. Mix col-span-1 and col-span-2 for asymmetrical layouts."
+    },
+    "inputs": {
+      "style": "bg-card border border-border rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary focus:border-transparent transition-all",
+      "labels": "text-sm font-medium text-foreground mb-1.5 block"
+    },
+    "badges": {
+      "low_stock": "bg-destructive/10 text-destructive text-xs font-bold px-2.5 py-1 rounded-full",
+      "in_stock": "bg-success/10 text-success text-xs font-bold px-2.5 py-1 rounded-full"
+    }
+  },
+  "iconography": {
+    "library": "lucide-react",
+    "usage": "Use stroke-width 2 for clear, legible icons. Scale to w-5 h-5 for inline, w-6 h-6 for bottom tabs."
+  },
+  "motion": {
+    "transitions": "transition-all duration-200 ease-out",
+    "interactions": "Buttons and list items should have a slight scale-down (active:scale-[0.98]) effect to feel tactile and responsive.",
+    "page_load": "Framer motion for page transitions: staggered fade-in up for dashboard cards."
+  },
+  "testing": {
+    "rules": [
+      "All interactive elements MUST include data-testid attributes.",
+      "Use kebab-case and role-based naming (e.g., data-testid='inventory-item-add-button')."
+    ]
+  },
+  "screens": {
+    "onboarding_auth": {
+      "layout": "Full screen center aligned. Warm background image overlaid with white/90 glassmorphism pane.",
+      "features": ["Email/Password login", "Role selection visual indicator"]
+    },
+    "dashboard": {
+      "layout": "Bento grid structure. Top sticky header with branch selector.",
+      "sections": [
+        "Hero Stat: Total Inventory Value (Large typography)",
+        "AI Insights Card: Distinctive warm gradient background (e.g., from-accent/10 to-transparent) with sparkle icon.",
+        "Quick Actions Row: Circular icon buttons for 'Record Movement', 'Add Item'.",
+        "Alerts: Horizontal scrollable list of low-stock items.",
+        "Recent Activity Feed: Vertical list."
+      ]
+    },
+    "inventory_list": {
+      "layout": "List view with sticky search and filter bar.",
+      "features": [
+        "Search bar with barcode scanner icon placeholder.",
+        "Filter chips (All, Low Stock, Beverages, Produce).",
+        "List items: Image thumbnail, Title, Category, Stock Level with progress bar (Red if < Reorder Level)."
+      ]
+    },
+    "item_detail": {
+      "layout": "Hero image/header at top, scrollable content below. Floating Action Button for 'Update Stock'.",
+      "features": [
+        "Key metrics row: Cost, Selling Price, Margin.",
+        "Stock History Chart (Shadcn AreaChart).",
+        "Audit log mini-feed."
+      ]
+    },
+    "branches": {
+      "layout": "Grid of branch cards.",
+      "features": [
+        "Cards showing: Branch Name, Manager Avatar, Total Value, Alert Count."
+      ]
+    },
+    "reports": {
+      "layout": "Tabbed view (Daily, Weekly, Monthly).",
+      "features": [
+        "Bar charts for Usage Trends.",
+        "Top Movers list."
+      ]
+    }
+  },
+  "media": {
+    "rules": [
+      "NEVER use placeholder services (via.placeholder.com). ALWAYS use the URLs provided below."
+    ],
+    "assets": {
+      "avatars": [
+        {
+          "url": "https://images.pexels.com/photos/24876042/pexels-photo-24876042.jpeg",
+          "description": "Chef in yellow attire, use for Branch Manager profile"
+        },
+        {
+          "url": "https://images.pexels.com/photos/24252237/pexels-photo-24252237.jpeg",
+          "description": "Chef in white uniform, use for Staff profile"
+        }
+      ],
+      "backgrounds_and_empty_states": [
+        {
+          "url": "https://images.pexels.com/photos/3257923/pexels-photo-3257923.jpeg",
+          "description": "Rustic kitchen shelves. Use for Login background or 'No Inventory' empty state."
+        },
+        {
+          "url": "https://images.pexels.com/photos/9685259/pexels-photo-9685259.jpeg",
+          "description": "Red stacked crates. Use for 'Stock Movements' header or empty state."
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1775359422979-ef682002bc81",
+          "description": "Restaurant interior. Use for Branch detail default cover image."
+        }
+      ],
+      "logos": [
+        {
+          "url": "https://images.pexels.com/photos/34450955/pexels-photo-34450955.jpeg",
+          "description": "Cafe sign. Use as a placeholder for the restaurant's logo in the Settings or Header."
+        }
+      ]
+    }
+  }
+}
